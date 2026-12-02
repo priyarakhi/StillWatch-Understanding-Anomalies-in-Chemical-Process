@@ -3,7 +3,7 @@
 One-page interactive dashboard of the annotated anomalies in a laboratory batch distillation
 (butan-1-ol, propan-2-ol and water). Visual Analytics project, Task 1.
 
-**Live app:** https://batch-distillation-overview.streamlit.app/
+**Live app:** [https://batch-distillation-overview.streamlit.app/](https://stillwatch.streamlit.app/)
 
 ## What the page shows
 
