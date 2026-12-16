@@ -1,0 +1,1 @@
+{"step": 2, "hidden": 32, "layers": 1, "dropout": 0.2, "weight_decay": 0.001, "lr": 0.003, "epochs": 128, "loss": "l1"}

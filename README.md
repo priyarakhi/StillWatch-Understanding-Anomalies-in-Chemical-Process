@@ -1,7 +1,7 @@
 # StillWatch – Understanding Anomalies in Chemical Processes
 
 One-page interactive dashboard of the annotated anomalies in a laboratory batch distillation
-(butan-1-ol, propan-2-ol and water). Visual Analytics project, Task 1.
+(butan-1-ol, propan-2-ol and water), and of how well two forecasting models detect them. Visual Analytics project.
 
 **Live app:** [https://batch-distillation-overview.streamlit.app/](https://stillwatch.streamlit.app/)
 
@@ -17,7 +17,24 @@ One-page interactive dashboard of the annotated anomalies in a laboratory batch 
 Everything is linked: clicking an anomaly in A, a cell or row in B, or a sensor tile in C updates all three parts.
 Clicking an operating point in A highlights it in A and B.
 
+### Second view: model detection
+
+The switch next to the title changes between **Sensor responses** (A–C above) and **Model detection** (D–F).
+Two forecasting models (Ridge and LSTM) forecast the next 30 s from the last 180 s; a 30 s segment is flagged when the
+forecast error of any sensor exceeds its threshold. Training, settings and results: [`forecasting/`](forecasting/README.md).
+
+| Part | Content |
+|---|---|
+| Header | Both models: forecast MAE on the normal test windows, detection F1, events found, with the references "last value repeated" and "flag every segment". |
+| **D · Detection timeline** | One operating point: a sensor curve with the normal run's range, the annotated transient events (scored) and other annotations (hatched, not scored), and one lane per model with a dot at the last reading of every flagged segment: inside the event, first detection (ringed), continues after event (○), potential false detection (×); missed events are marked. Clicking an event opens its sensor responses in A–C. |
+| **E · Scores by operating point** | F1, forecast MAE or events found for both models on every operating point, with the reference as a black tick. Clicking an operating point selects it in D. |
+| **F · Segment** | The selected segment: forecast error / threshold for every sensor and both models, and the measured curve with both 30 s forecasts. ← → step through the flagged segments. |
+
+When switching from A–C, D opens at the selected anomaly's operating point and event.
+
 ## Run locally
+
+Step-by-step guide for both parts (dashboard and models): [`HOW_TO_RUN.md`](HOW_TO_RUN.md).
 
 ```bash
 python3 -m venv .venv
@@ -38,10 +55,14 @@ src/annotations.py           turns the YAML annotation files into tables (one ro
 src/analysis.py              helpers (measurement step, straight-line / filled stretches)
 src/q1.py                    response test: which sensors change, how, and do they recover
 src/stillwatch.py            all numbers, curves and texts of the page (one JSON payload)
+src/detection.py             reads the stored model results for the detection view
 src/page.py                  puts CSS, data and script into one HTML document
 src/assets/stillwatch.js     drawing and interaction (plain SVG, no external libraries)
 src/assets/stillwatch.css    layout and styles
 tools/false_alarm_check.py   reproduces the false-alarm check (5 % in normal runs)
+data/detection_view.json     stored results of the two forecasting models (made by forecasting/)
+forecasting/                 training, tuning and evaluation of the forecasting models (see its README; run_all.py runs everything)
+HOW_TO_RUN.md                step-by-step guide (Mac, VS Code)
 batch_distillation_dataset/  the dataset (13 CSV, 6 YAML, README)
 DATASET_GUIDE.md             notes on the dataset
 ```

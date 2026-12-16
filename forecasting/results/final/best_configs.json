@@ -1,0 +1,59 @@
+{
+ "Ridge": {
+  "alpha": 3000.0,
+  "step": 1,
+  "relative": true
+ },
+ "MLP": {
+  "hidden": [
+   256
+  ],
+  "alpha": 100,
+  "step": 5
+ },
+ "LSTM": {
+  "arch": "LSTM",
+  "step": 2,
+  "hidden": 32,
+  "layers": 1,
+  "dropout": 0.2,
+  "weight_decay": 0.001,
+  "lr": 0.003,
+  "epochs": 128,
+  "loss": "l1"
+ },
+ "LSTM (5-run average)": {
+  "arch": "LSTM",
+  "step": 2,
+  "hidden": 32,
+  "layers": 1,
+  "dropout": 0.2,
+  "weight_decay": 0.001,
+  "lr": 0.003,
+  "epochs": 128,
+  "loss": "l1",
+  "ensemble": 5
+ },
+ "LSTM + linear shortcut": {
+  "arch": "LSTM_LIN",
+  "step": 2,
+  "hidden": 32,
+  "layers": 1,
+  "dropout": 0.2,
+  "weight_decay": 0.01,
+  "lr": 0.003,
+  "loss": "l1",
+  "epochs": 80
+ },
+ "TCN": {
+  "arch": "TCN",
+  "step": 2,
+  "channels": 16,
+  "kernel": 3,
+  "dropout": 0.2,
+  "weight_decay": 0.001,
+  "lr": 0.003,
+  "loss": "l1",
+  "epochs": 159
+ }
+}

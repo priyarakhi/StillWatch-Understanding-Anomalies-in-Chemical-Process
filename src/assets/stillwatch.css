@@ -120,3 +120,18 @@ body { color: #1E2A36; }
 #pin .pinx { position: absolute; top: 3px; right: 4px; border: 0; background: transparent; font-size: 16px; line-height: 16px; cursor: pointer; color: #5A6673; }
 #pin .pinx:hover { color: #1E2A36; }
 .q { cursor: pointer; }
+
+/* two views: anomalies (A-C) and detection by forecasting models (D-F) */
+#viewA, #viewD { flex-direction: column; gap: 6px; }
+#rowD { display: flex; gap: 6px; }
+#rowD .panel { flex: 0 0 auto; }
+#vsw { margin: 0 18px 0 6px; }
+#hdr .vseg { border-color: #cfd9e4; }
+#hdr .vseg button { background: transparent; color: #cfd9e4; font-size: 12px; padding: 4px 10px; }
+#hdr .vseg button.on { background: #fff; color: #1F4E79; font-weight: 700; }
+.dsel { font: inherit; font-size: 11.5px; border: 1px solid #B4B2A9; border-radius: 4px; padding: 0 2px; }
+#pD .seg button, #pE .seg button { padding: 1px 7px; }
+#brand { width: 36%; min-width: 380px; }
+#brand .brow { display: flex; align-items: center; gap: 14px; }
+#vsw { margin: 0; }
+#hdr .vseg button { font-size: 11.5px; padding: 3px 9px; }

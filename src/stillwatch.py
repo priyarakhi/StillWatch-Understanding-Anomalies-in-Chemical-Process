@@ -14,6 +14,7 @@ import pandas as pd
 from .analysis import find_straight_line_segments, resolution_step
 from .annotations import build_annotation_table, build_event_table
 from .data_loader import discover_recordings, load_recording, seconds_to_time
+from .detection import load_detection
 from .q1 import SENSORS11, analyse, analyse_one
 
 OPS = ["OP17", "OP22", "OP18", "OP29", "OP10", "OP31"]          # ordered by pressure
@@ -280,4 +281,4 @@ def build(data_dir) -> dict:
     return dict(S11=SENSORS11, OPS=OPS, units=UNITS, desc=DESC, header=header, rec=recA, anomalies=A, rows_na=rows_na,
                 rows=rows, cells=cells, bars=bars, nrange=nrange, win=win, whole=whole,
                 fa=FALSE_ALARM, default=dict(key=DEFAULT[0], s=DEFAULT[1]),
-                not_analysed=[k for k in A if not A[k]["analysed"]])
+                not_analysed=[k for k in A if not A[k]["analysed"]], det=load_detection())

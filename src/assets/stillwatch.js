@@ -4,7 +4,9 @@
   const C = { ink: '#1E2A36', mut: '#5A6673', line: '#D5DBE1', grey: '#AAB4BE', red: '#C8414B', leak: '#8E7CC3',
     pu: '#1F4E79', up: '#E07A3F', dn: '#2F72B8', dist: '#F2C14E', yes: '#1F8A7A', partly: '#A8DCD3', no: '#3D4852',
     spikes: '#8E7CC3', back: '#1F7A6F', bg: '#EEF1F4', sel: '#E2EBF5' };
-  const st = { key: D.default.key, s: D.default.s, op: null, aView: 'time', cView: 'win', focus: 'B', showNA: false };
+  const st = { key: D.default.key, s: D.default.s, op: null, aView: 'time', cView: 'win', focus: 'B', showNA: false,
+    view: 'anom', dop: null, dseg: null, dsens: null, dmetric: 'F1' };   // view: 'anom' (A-C) or 'det' (D-F)
+  const DET = D.det;
   const ROWS = D.rows, ROWKEYS = ROWS.map(r => r.key), GROUP = Object.fromEntries(ROWS.map(r => [r.key, r.group]));
   const T0 = Object.fromEntries(D.rec.map(r => [r.op, r.t0]));
 
@@ -95,17 +97,17 @@
 
   // ------------------------------------------------------------------ static skeleton
   const app = document.getElementById('app');
-  app.innerHTML = `
-  <div id="hdr">
-    <div id="brand"><div class="bar"></div><div><h1>StillWatch</h1><div class="sub">Laboratory batch distillation of butan-1-ol, propan-2-ol and water</div></div></div>
-    <div id="kpis">
-      <div class="kpi"><div class="v">${H.n_ops}</div><div class="l">operating points ${q('ops')}</div><div class="d">${H.p_lo}–${H.p_hi} mbar</div></div>
+  const KPI_A = `<div class="kpi"><div class="v">${H.n_ops}</div><div class="l">operating points ${q('ops')}</div><div class="d">${H.p_lo}–${H.p_hi} mbar</div></div>
       <div class="kpi"><div class="v">${H.n_recs}</div><div class="l">recordings ${q('recs')}</div><div class="d">${H.n_norm} normal · ${H.n_anom} anomalous</div></div>
       <div class="kpi"><div class="v">${H.hours} h</div><div class="l">of data</div><div class="d">1 row per second</div></div>
       <div class="kpi"><div class="v">${S11.length}</div><div class="l">sensors ${q('sens')}</div><div class="d">5 temperatures · 3 pressure signals · 3 flows</div></div>
-      <div class="kpi"><div class="v">${H.n_anoms}</div><div class="l">annotated anomalies ${q('anoms')}</div><div class="d">${H.n_doc} with a documented disturbance · ${H.n_undoc} without</div></div>
-    </div>
+      <div class="kpi"><div class="v">${H.n_anoms}</div><div class="l">annotated anomalies ${q('anoms')}</div><div class="d">${H.n_doc} with a documented disturbance · ${H.n_undoc} without</div></div>`;
+  app.innerHTML = `
+  <div id="hdr">
+    <div id="brand"><div class="bar"></div><div><div class="brow"><h1>StillWatch</h1><span id="vsw"></span></div><div class="sub">Laboratory batch distillation of butan-1-ol, propan-2-ol and water</div></div></div>
+    <div id="kpis"></div>
   </div>
+  <div id="viewA">
   <div class="panel" id="pA">
     <div class="ptitle"><span class="letter">A</span><span class="pname">Recordings and annotated anomalies</span>
       <span class="seg"><button data-aview="time">by recording time</button><button data-aview="aligned">aligned at disturbance</button></span>
@@ -120,6 +122,14 @@
     <div class="foot" id="Bfoot"></div>
   </div>
   <div class="panel" id="pC"><div class="ptitle" id="Ctitle"></div><div id="Cbody"></div></div>
+  </div>
+  </div>
+  <div id="viewD" style="display:none">
+  <div class="panel" id="pD"><div class="ptitle" id="Dtitle"></div><div id="Dbody"></div></div>
+  <div id="rowD">
+  <div class="panel" id="pE"><div class="ptitle" id="Etitle"></div><div id="Ebody"></div></div>
+  <div class="panel" id="pF"><div class="ptitle" id="Ftitle"></div><div id="Fbody"></div></div>
+  </div>
   </div>
   <div class="foot" id="src">Data: Arweiler, Jungjohann, Muraleedharan et al., Batch Distillation Data for Developing Machine Learning Anomaly Detection Methods, Sci Data 13, 513 (2026) · doi.org/10.5281/zenodo.17395544</div>`;
   document.body.insertAdjacentHTML('beforeend', `<div id="tip"></div><div id="pin"></div>`);
@@ -141,6 +151,9 @@
     app.style.width = Wl + 'px'; app.style.height = Hl + 'px'; app.style.transform = `scale(${F})`;
     tip.style.transform = `scale(${F})`; document.getElementById('pin').style.transform = `scale(${F})`;
     const avail = Hl - 58 - 16 - 3 * 6 - 6;
+    document.getElementById('viewA').style.display = st.view === 'det' ? 'none' : 'flex';
+    document.getElementById('viewD').style.display = st.view === 'det' ? 'flex' : 'none';
+    if (st.view === 'det') { LAY = { F, W, avail }; return; }
     const aH = Math.max(210, Math.round(avail * 0.36)), rowH = avail - aH;
     // focus 'B': overview (B 60 %), 'C': detail large (B narrow 30 %, A stays), 'full': C fills the page
     const full = st.focus === 'full', fullA = st.focus === 'fullA', fullB = st.focus === 'fullB';
@@ -580,9 +593,283 @@
     }
   }
 
+  // ------------------------------------------------------------------ header: view switch and key numbers
+  const MC = { Ridge: '#1F4E79', LSTM: '#E07A3F' };            // model colours: navy and orange
+  const MODELS = DET ? DET.models : [];
+  const ratio = (op, m, i, s) => DET.ops[op].m[m].ratio[i][DET.sensors.indexOf(s)];   // stored in the starter's sensor order
+  const f3 = x => (x == null ? '–' : (+x).toFixed(3));
+  const akey = (op, id) => `${op}OP0${op.slice(2)}TA001${id}`;   // 'OP18','A002' -> key of the anomaly in A-C
+  function renderHeader() {
+    document.getElementById('vsw').innerHTML = DET ? `<span class="seg vseg"><button data-view="anom" class="${st.view === 'anom' ? 'on' : ''}" title="annotated anomalies and how the sensors responded">Sensor responses</button><button data-view="det" class="${st.view === 'det' ? 'on' : ''}" title="which events two forecasting models detect, and when">Model detection</button></span>` : '';
+    if (st.view !== 'det') { document.getElementById('kpis').innerHTML = KPI_A; return; }
+    const av = DET.avg, nev = av.Ridge.events;
+    document.getElementById('kpis').innerHTML = `
+      <div class="kpi"><div class="v">2</div><div class="l">forecasting models ${q('dmodels')}</div><div class="d">Ridge · LSTM</div></div>
+      <div class="kpi"><div class="v">${nev}</div><div class="l">transient events ${q('dtruth')}</div><div class="d">scored · 6 operating points</div></div>
+      <div class="kpi"><div class="v">${f3(av.Ridge.mae_s)} · ${f3(av.LSTM.mae_s)}</div><div class="l">forecast MAE ${q('dmae')}</div><div class="d">last value repeated: ${f3(av.persistence_mae)}</div></div>
+      <div class="kpi"><div class="v">${f3(av.Ridge.F1)} · ${f3(av.LSTM.F1)}</div><div class="l">detection F1 ${q('df1')}</div><div class="d">flag every segment: ${f3(av.flag_all_F1)}</div></div>
+      <div class="kpi"><div class="v">${av.Ridge.found} · ${av.LSTM.found}</div><div class="l">events found ${q('dev')}</div><div class="d">of ${nev} · Ridge · LSTM</div></div>`;
+  }
+  if (DET) Object.assign(HELP, {
+    dmodels: (() => { const r = DET.configs.Ridge, l = DET.configs.LSTM; return `<h4>The two forecasting models</h4>Both read the last 180 s of all 11 sensors and forecast the next 30 s. Both learn the change from the last reading; the last reading is also an input. Trained separately for each operating point on its normal run, with one setting per model for all six.
+      <table><tr><td><b>Ridge</b></td><td>linear model with penalty alpha = ${r.alpha}; history every ${r.step} s</td></tr>
+      <tr><td><b>LSTM</b></td><td>recurrent network, ${l.layers} layer of ${l.hidden} units; history every ${l.step} s; dropout ${l.dropout}; Adam, learning rate ${l.lr}, weight decay ${l.weight_decay}; absolute-error loss; ${l.epochs} epochs; forecast = average of 5 networks</td></tr></table>
+      <div class="m">Settings chosen by 4-fold blocked cross-validation on the training windows only. OP18: the 38-min straight-line stretch of the normal run is left out.</div>`; })(),
+    dtruth: `<h4>Ground truth</h4>A 30 s segment counts as anomalous if its last reading lies inside an annotated event of category <b>transient</b>. Recurrent and permanent anomalies and annotations without a category are shown hatched and are not scored; flags there count as false. Intervals that end before they begin are left out.`,
+    dmae: `<h4>Forecast error (MAE)</h4>Mean absolute difference between forecast and measurement on the normal test windows (every 5th window of the normal run, not used for training). Shown here scaled by each sensor's spread and averaged over the 11 sensors, so that operating points can be compared; per sensor in original units in F.<br>About half of it is sensor noise that no model can forecast.`,
+    df1: `<h4>Detection (precision, recall, F1)</h4>A segment is flagged when the forecast error of any sensor exceeds its threshold: the 99.9th percentile of that model's errors on the normal test windows.<br><b>Precision</b>: flagged segments that lie inside an event. <b>Recall</b>: event segments that are flagged. <b>F1</b>: their harmonic mean.<br>Reference: flagging every segment gives recall 1 and precision = share of event segments.`,
+    dev: `<h4>Events found</h4>An event counts as found if at least one segment ending inside it is flagged. Delay = time from the event start to the end of the first flagged segment (resolution 30 s).`,
+    dlanes: `<h4>Reading D</h4><table>
+      <tr><td>curve</td><td>the selected sensor in the anomalous run (every 6 s); band = normal run, 1st–99th percentile</td></tr>
+      <tr><td><span style="color:#C8414B">■</span></td><td>transient event (scored); hatched grey = other annotation (not scored)</td></tr>
+      <tr><td>● </td><td>flagged segment inside an event, drawn at its last reading; ringed = first detection of the event</td></tr>
+      <tr><td>○</td><td>continues after event: flagged without a break since a detection inside an event</td></tr>
+      <tr><td>×</td><td>potential false detection</td></tr>
+      <tr><td>missed</td><td>event with no flagged segment</td></tr></table>`,
+  });
+
+  // ------------------------------------------------------------------ classification of flagged segments (slide terms)
+  function classify(op, model) {
+    const o = DET.ops[op], f = o.m[model].flag, t = o.truth, out = new Array(f.length).fill(null);
+    const firstSeen = new Set();
+    for (let i = 0; i < f.length; i++) {
+      if (!f[i]) continue;
+      if (t[i]) {
+        const ev = o.events.find(e => o.seg_end[i] >= e.b && o.seg_end[i] <= e.e), id = ev ? ev.id : '';
+        out[i] = firstSeen.has(id) ? 'in' : 'first'; firstSeen.add(id);
+      } else {
+        let j = i - 1; while (j >= 0 && f[j] && !t[j]) j--;
+        out[i] = j >= 0 && f[j] && t[j] ? 'after' : 'false';
+      }
+    }
+    return out;
+  }
+  const WORD = { first: 'first detection of the event', in: 'inside the event', after: 'continues after event', false: 'potential false detection' };
+  function segEvent(op, i) {
+    const o = DET.ops[op], t = o.seg_end[i];
+    const e = o.events.find(e => t >= e.b && t <= e.e); if (e) return { id: e.id, scored: true };
+    const n = o.not_scored.find(e => t >= e.b && t <= e.e); return n ? { id: n.id, scored: false, why: n.why } : null;
+  }
+  function defaultSeg(op, id) {
+    const o = DET.ops[op], cl = classify(op, 'Ridge'), cl2 = classify(op, 'LSTM');
+    const ev = o.events.find(e => e.id === id) || o.events[0];
+    let i = o.seg_end.findIndex((t, k) => t >= ev.b && t <= ev.e && (cl[k] || cl2[k]));
+    if (i < 0) i = o.seg_end.findIndex(t => t >= ev.b);
+    return Math.max(0, i);
+  }
+  function topSensor(op, i) {
+    const top = s => Math.max(ratio(op, 'Ridge', i, s), ratio(op, 'LSTM', i, s));
+    return S11.reduce((b, s) => top(s) > top(b) ? s : b, S11[0]);
+  }
+  function enterDet() {
+    const a = A[st.key];
+    if (!st.dop) { st.dop = a.op; st.dseg = null; }
+    if (st.dseg == null) {
+      const ev = DET.ops[st.dop].events.find(e => e.id === a.id && a.op === st.dop);
+      st.dseg = defaultSeg(st.dop, ev ? ev.id : null);
+    }
+    if (!st.dsens) st.dsens = eventSensor(st.dop, st.dseg) || topSensor(st.dop, st.dseg);
+  }
+  function eventSensor(op, i) {   // the annotated sensor of the event the segment lies in (if it is one of the 11)
+    const e = segEvent(op, i), a = e && A[akey(op, e.id)];
+    return a && S11.includes(a.main) ? a.main : null;
+  }
+  function setOp(op) { st.dop = op; st.dseg = defaultSeg(op, null); st.dsens = eventSensor(op, st.dseg) || topSensor(op, st.dseg); }
+
+  // ------------------------------------------------------------------ D: detection timeline
+  function renderDet() {
+    enterDet();
+    const avail = LAY.avail, dH = Math.round(avail * 0.5), rH = avail - dH, W = LAY.W, eW = Math.round((W - 6) * 0.36);
+    document.getElementById('pD').style.height = dH + 'px';
+    document.getElementById('rowD').style.height = rH + 'px';
+    document.getElementById('pE').style.width = eW + 'px';
+    document.getElementById('pF').style.width = (W - 6 - eW) + 'px';
+    renderD(W - 2, dH - 28); renderE(eW - 2, rH - 28); renderF(W - 6 - eW - 2, rH - 28);
+  }
+  const uniq = list => list.filter((e, i) => list.findIndex(f => f.id === e.id && f.b === e.b && f.e === e.e) === i);   // annotation files list a period once per sensor
+  function renderD(w, h) {
+    h -= 16;   // legend row
+    const op = st.dop, o0 = DET.ops[op], o = Object.assign({}, o0, { events: uniq(o0.events), not_scored: uniq(o0.not_scored) });
+    const opBtns = OPS.map(p => `<button data-dop="${p}" class="${p === op ? 'on' : ''}">${p}</button>`).join('');
+    const sOpts = S11.map(s => `<option value="${s}"${s === st.dsens ? ' selected' : ''}>${s}</option>`).join('');
+    document.getElementById('Dtitle').innerHTML = `<span class="letter">D</span><span class="pname">Detection timeline</span>
+      <span class="seg">${opBtns}</span><span class="pmeta">sensor <select id="dsens" class="dsel">${sOpts}</select></span>
+      <span class="hint">click a dot for the details in F · click an event to see its sensor responses ${q('dlanes')}</span>`;
+    const run = D.whole[op][0], s = st.dsens, ys = run.y[s], t0 = run.t0, step = run.step;
+    const L = 92, R = 14, top = 6, bot = 20;
+    const X = t => L + (t - o.t0) / (o.t1 - o.t0) * (w - L - R);
+    const laneH = 20, lanes = 3, chartH = h - top - bot - lanes * laneH - 10;
+    const vals = ys.filter(v => v != null), nr = D.nrange[op] && D.nrange[op][s];
+    let y0 = Math.min(...vals, nr ? nr[0] : Infinity), y1 = Math.max(...vals, nr ? nr[1] : -Infinity);
+    const pad = (y1 - y0) * 0.06 || 1; y0 -= pad; y1 += pad;
+    const Y = v => top + (y1 - v) / (y1 - y0) * chartH;
+    const U = 'd' + (++UID);
+    let g = `<svg width="${w}" height="${h}"><defs><pattern id="hd${U}" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" stroke="#AAB4BE" stroke-width="1.2"/></pattern></defs>`;
+    const bottom = h - bot;
+    // event shading over all lanes
+    o.events.forEach(e => { g += `<rect x="${X(e.b)}" y="${top}" width="${Math.max(1.5, X(e.e + 1) - X(e.b))}" height="${bottom - top}" fill="${C.red}" opacity=".09"/>`; });
+    // sensor curve and normal band
+    if (nr) g += `<rect x="${L}" y="${Y(nr[1])}" width="${w - L - R}" height="${Math.max(1, Y(nr[0]) - Y(nr[1]))}" fill="#E8E6DF" opacity=".7"/>`;
+    ticks(y0, y1, 3).forEach(v => { g += `<line x1="${L}" x2="${w - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="${C.line}" stroke-width=".6"/>` + txt(L - 4, Y(v) + 3, (+v).toPrecision(4).replace(/\.?0+$/, ''), { a: 'end', fs: 9.5, c: C.mut }); });
+    let path = '', pen = false;
+    ys.forEach((v, k) => { if (v == null) { pen = false; return; } const x = X(t0 + k * step); path += `${pen ? 'L' : 'M'}${x.toFixed(1)},${Y(v).toFixed(1)}`; pen = true; });
+    g += `<path d="${path}" fill="none" stroke="${C.ink}" stroke-width="1"/>`;
+    g += txt(4, top + 10, s, { w: 700, fs: 11 }) + txt(4, top + 23, unit(s) || '', { fs: 9.5, c: C.mut });
+    // lanes
+    const laneY = k => top + chartH + 10 + k * laneH;
+    g += txt(4, laneY(0) + 13, 'Annotation', { fs: 10.5 });
+    o.not_scored.forEach(e => { g += `<rect x="${X(e.b)}" y="${laneY(0) + 4}" width="${Math.max(1.5, X(e.e + 1) - X(e.b))}" height="11" fill="url(#hd${U})" stroke="#AAB4BE" stroke-width=".6"><title>${e.id} · ${e.why.replace('category', '')} · not scored</title></rect>`; });
+    const seen = new Set();
+    o.events.forEach(e => {
+      g += `<rect class="hit" data-goto="${akey(op, e.id)}" x="${X(e.b)}" y="${laneY(0) + 4}" width="${Math.max(2, X(e.e + 1) - X(e.b))}" height="11" fill="${C.red}"/>`;
+      if (!seen.has(e.id)) { g += txt(X(e.b), laneY(0) + 2, e.id, { fs: 9, c: C.red, attr: ` data-goto="${akey(op, e.id)}" class="hit"` }); seen.add(e.id); }
+    });
+    MODELS.forEach((m, k) => {
+      const yy = laneY(k + 1) + 10, cl = classify(op, m), col = MC[m];
+      g += txt(4, yy + 3.5, m, { fs: 10.5, w: 700, c: col });
+      g += `<line x1="${L}" x2="${w - R}" y1="${yy}" y2="${yy}" stroke="${C.line}" stroke-width=".6"/>`;
+      cl.forEach((c, i) => {
+        if (!c) return;
+        const x = X(o.seg_end[i]), sel = i === st.dseg ? ' stroke-width="2.2"' : '';
+        const da = ` data-dseg="${i}" data-dm="${m}" class="hit"`;
+        if (c === 'false') g += `<path d="M${x - 3},${yy - 3}L${x + 3},${yy + 3}M${x - 3},${yy + 3}L${x + 3},${yy - 3}" stroke="${col}" stroke-width="1.4"/><rect x="${x - 4}" y="${yy - 5}" width="8" height="10" fill="transparent"${da}/>`;
+        else if (c === 'after') g += `<circle cx="${x}" cy="${yy}" r="3.2" fill="#fff" stroke="${col}" stroke-width="1.3"${da}/>`;
+        else g += `<circle cx="${x}" cy="${yy}" r="${c === 'first' ? 4.4 : 3.2}" fill="${col}"${c === 'first' ? ` stroke="${C.ink}" stroke-width="1.4"` : ''}${da}/>`;
+      });
+      o.m[m].ev.filter(e => e.segments > 0 && !e.detected).forEach(e => {
+        const ev = o.events.find(x => x.id === e.event);
+        g += txt(X(ev.b), yy + 4, 'missed', { fs: 9.5, c: C.red, w: 700, halo: 1 });
+      });
+    });
+    // selected segment
+    const xs = X(o.seg_end[st.dseg]);
+    g += `<line x1="${xs}" x2="${xs}" y1="${top}" y2="${bottom}" stroke="${C.ink}" stroke-width="1" stroke-dasharray="3 2"/>`;
+    // time axis
+    const span = o.t1 - o.t0, stepT = span > 9000 ? 1800 : span > 4000 ? 900 : 600;
+    for (let t = Math.ceil(o.t0 / stepT) * stepT; t <= o.t1; t += stepT) g += `<line x1="${X(t)}" x2="${X(t)}" y1="${bottom}" y2="${bottom + 3}" stroke="${C.mut}"/>` + txt(X(t), bottom + 13, hms(t).slice(0, 5), { a: 'middle', fs: 9.5, c: C.mut });
+    g += `<rect data-dtl="1" x="${L}" y="${top}" width="${w - L - R}" height="${chartH}" fill="transparent"/>`;
+    DTL = { op, L, R, w, x0: o.t0, x1: o.t1 };
+    const leg = `<div class="legend" style="height:16px;padding-left:${L}px">
+      <span><i style="width:14px;height:8px;background:${C.red};opacity:.85"></i>transient event (scored)</span>
+      <span><i style="width:14px;height:8px;background:repeating-linear-gradient(45deg,#AAB4BE 0 1px,#fff 1px 4px);border:1px solid #AAB4BE"></i>other annotation (not scored)</span>
+      <span>● inside event</span><span>◉ first detection</span><span>○ continues after event</span><span>× potential false detection</span>
+      <span><i style="width:14px;height:8px;background:#E8E6DF"></i>normal run 1–99 %</span></div>`;
+    document.getElementById('Dbody').innerHTML = leg + g + '</svg>';
+  }
+  let DTL = null;
+
+  // ------------------------------------------------------------------ E: scores by operating point
+  function renderE(w, h) {
+    const metric = st.dmetric;
+    document.getElementById('Etitle').innerHTML = `<span class="letter">E</span><span class="pname">Scores by operating point</span>
+      <span class="seg">${[['F1', 'F1'], ['MAE', 'forecast MAE'], ['EV', 'events found']].map(([k, l]) => `<button data-dmetric="${k}" class="${metric === k ? 'on' : ''}">${l}</button>`).join('')}</span>`;
+    const rows = OPS.concat(['avg']), L = 52, R = 50, top = 22, bot = 18;
+    const rh = (h - top - bot) / rows.length, bw = Math.min(9, rh / 3.2);
+    let xmax = metric === 'F1' ? 1 : metric === 'MAE' ? 0.8 : 1;
+    const X = v => L + v / xmax * (w - L - R);
+    let g = `<svg width="${w}" height="${h}">`;
+    const refLab = metric === 'F1' ? 'flag every segment' : metric === 'MAE' ? 'last value repeated' : '';
+    g += `<line x1="${L}" x2="${L}" y1="${top - 4}" y2="${h - bot}" stroke="${C.mut}"/>`;
+    ticks(0, xmax, 4).forEach(v => { g += `<line x1="${X(v)}" x2="${X(v)}" y1="${top - 4}" y2="${h - bot}" stroke="${C.line}" stroke-width=".6"/>` + txt(X(v), h - 5, metric === 'EV' ? Math.round(v * 100) + ' %' : v, { a: 'middle', fs: 9.5, c: C.mut }); });
+    g += `<g font-size="10">` + MODELS.map((m, k) => `<rect x="${L + k * 70}" y="6" width="10" height="8" fill="${MC[m]}"/>` + txt(L + 14 + k * 70, 13.5, m, { fs: 10 })).join('') +
+      (refLab ? `<line x1="${L + 148}" x2="${L + 148}" y1="4" y2="16" stroke="${C.ink}" stroke-width="1.6"/>` + txt(L + 154, 13.5, refLab, { fs: 10 }) : '') + '</g>';
+    rows.forEach((op, r) => {
+      const yc = top + r * rh + rh / 2, isAvg = op === 'avg', o = isAvg ? null : DET.ops[op];
+      if (!isAvg && op === st.dop) g += `<rect x="0" y="${top + r * rh}" width="${w}" height="${rh}" fill="${C.sel}"/>`;
+      if (isAvg) g += `<line x1="0" x2="${w}" y1="${top + r * rh}" y2="${top + r * rh}" stroke="${C.line}"/>`;
+      g += txt(4, yc + 4, isAvg ? 'average' : op, { fs: 11, w: isAvg ? 400 : 700 });
+      let ref = null;
+      const r0 = isAvg ? (metric === 'F1' ? DET.avg.flag_all_F1 : metric === 'MAE' ? DET.avg.persistence_mae : null) : (metric === 'F1' ? o.flag_all_F1 : metric === 'MAE' ? o.persistence_mae : null);
+      const refX = r0 == null ? 0 : X(r0) + 1;   // value labels start after the reference tick
+      MODELS.forEach((m, k) => {
+        let v, lab;
+        if (isAvg) { const a = DET.avg[m]; v = metric === 'F1' ? a.F1 : metric === 'MAE' ? a.mae_s : a.found / a.events; lab = metric === 'EV' ? `${a.found}/${a.events}` : f3(v); }
+        else { const mm = o.m[m]; const ev = mm.ev.filter(e => e.segments > 0); const fd = ev.filter(e => e.detected).length;
+          v = metric === 'F1' ? mm.F1 : metric === 'MAE' ? mm.mae_s : fd / ev.length; lab = metric === 'EV' ? `${fd}/${ev.length}` : f3(v); }
+        const y = yc - bw - 1 + k * (bw + 2);
+        g += `<rect x="${L}" y="${y}" width="${Math.max(0.5, X(Math.min(v, xmax)) - L)}" height="${bw}" fill="${MC[m]}"${isAvg ? '' : ` data-eop="${op}" data-em="${m}" class="hit"`}/>`;
+        g += txt(Math.max(X(Math.min(v, xmax)), refX) + 4, y + bw - 1, lab, { fs: 9.5, c: C.ink });
+      });
+      ref = isAvg ? (metric === 'F1' ? DET.avg.flag_all_F1 : metric === 'MAE' ? DET.avg.persistence_mae : null) : (metric === 'F1' ? o.flag_all_F1 : metric === 'MAE' ? o.persistence_mae : null);
+      if (ref != null) g += `<line x1="${X(ref)}" x2="${X(ref)}" y1="${yc - bw - 4}" y2="${yc + bw + 3}" stroke="${C.ink}" stroke-width="1.6"/>`;
+      if (!isAvg) g += `<rect data-dop="${op}" x="0" y="${top + r * rh}" width="${L - 4}" height="${rh}" fill="transparent" class="hit"/>`;
+    });
+    document.getElementById('Ebody').innerHTML = g + '</svg>';
+  }
+
+  // ------------------------------------------------------------------ F: one segment in detail
+  function renderF(w, h) {
+    const op = st.dop, o = DET.ops[op], i = st.dseg, tEnd = o.seg_end[i], tStart = tEnd - 29, ev = segEvent(op, i);
+    const place = ev ? (ev.scored ? `inside event ${ev.id}` : `inside ${ev.id} (${ev.why.replace('category ', '')}, not scored)`) : 'outside the annotated events';
+    const verdict = MODELS.map(m => { const c = classify(op, m)[i]; return `<b style="color:${MC[m]}">${m}</b> ${c ? WORD[c] : 'not flagged'}`; }).join(' · ');
+    document.getElementById('Ftitle').innerHTML = `<span class="letter">F</span><span class="pname">Segment ${hms(tStart)}–${hms(tEnd)}</span><span class="pmeta">${op} · ${place} · ${verdict}</span>
+      <span class="hint"><button class="btn" data-dstep="-1">◀</button> <button class="btn" data-dstep="1">▶</button> (← →)</span>`;
+    // left: score / threshold per sensor, both models
+    const lw = Math.round(w * 0.42), L = 64, R = 34, top = 18, bot = 18, rh = (h - top - bot) / S11.length, bh = Math.min(6, rh / 2.6);
+    const lo = 0.05, hi = 50, X = v => L + (Math.log10(Math.max(lo, Math.min(hi, v))) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo)) * (lw - L - R);
+    const evA = ev && A[akey(op, ev.id)], annS = evA ? evA.annotated : [];   // sensors listed in the annotation file for this event
+    let g = `<svg width="${lw}" height="${h}">` + txt(L, 11, 'forecast error / threshold (log)' + (annS.length ? ' · ★ annotated sensor' : ''), { fs: 10, c: C.mut });
+    [0.1, 1, 10].forEach(v => { g += `<line x1="${X(v)}" x2="${X(v)}" y1="${top}" y2="${h - bot}" stroke="${v === 1 ? C.ink : C.line}" stroke-width="${v === 1 ? 1.2 : .6}"${v === 1 ? ' stroke-dasharray="3 2"' : ''}/>` + txt(X(v), h - 5, v === 1 ? '1 = threshold' : v, { a: 'middle', fs: 9.5, c: C.mut }); });
+    S11.forEach((s, j) => {
+      const y = top + j * rh, over = MODELS.some(m => ratio(op, m, i, s) > 1);
+      if (s === st.dsens) g += `<rect x="0" y="${y}" width="${lw}" height="${rh}" fill="${C.sel}"/>`;
+      g += `<rect data-dsens="${s}" x="0" y="${y}" width="${lw}" height="${rh}" fill="transparent" class="hit"/>`;
+      g += txt(4, y + rh / 2 + 3.5, s + (annS.includes(s) ? ' ★' : ''), { fs: 10.5, w: over ? 700 : 400, attr: ` data-dsens="${s}" class="hit"` });
+      MODELS.forEach((m, k) => {
+        const v = ratio(op, m, i, s), yb = y + rh / 2 - bh - 0.5 + k * (bh + 1);
+        g += `<rect x="${L}" y="${yb}" width="${Math.max(0.5, X(v) - L)}" height="${bh}" fill="${MC[m]}" opacity="${v > 1 ? 1 : .45}" data-dsens="${s}" class="hit"/>`;
+        if (v > 1) g += txt(X(v) + 2, yb + bh, v.toFixed(1) + '×', { fs: 9, c: MC[m] });
+      });
+    });
+    g += '</svg>';
+    // right: measured vs both forecasts for the selected sensor
+    const rw = w - lw - 10, s = st.dsens, j = S11.indexOf(s), run = D.whole[op][0];
+    const a0 = tEnd - 209 - 60, a1 = tEnd + 60;
+    const pts = []; for (let t = Math.ceil((a0 - run.t0) / run.step) * run.step + run.t0; t <= a1; t += run.step) { const v = run.y[s][(t - run.t0) / run.step]; if (v != null) pts.push([t, v]); }
+    const fcs = MODELS.map(m => o.m[m].fc[s][i].map((v, k) => [tStart + k * 6, v]));
+    const all = pts.map(p => p[1]).concat(...fcs.map(f => f.map(p => p[1])));
+    let y0 = Math.min(...all), y1 = Math.max(...all); const pad = (y1 - y0) * 0.08 || 0.01; y0 -= pad; y1 += pad;
+    const L2 = 46, R2 = 8, t2 = 18, b2 = 30;
+    const X2 = t => L2 + (t - a0) / (a1 - a0) * (rw - L2 - R2), Y2 = v => t2 + (y1 - v) / (y1 - y0) * (h - t2 - b2);
+    let c = `<svg width="${rw}" height="${h}">`;
+    c += `<rect x="${X2(tEnd - 209)}" y="${t2}" width="${X2(tStart) - X2(tEnd - 209)}" height="${h - t2 - b2}" fill="${C.bg}"/>`;
+    c += `<rect x="${X2(tStart)}" y="${t2}" width="${X2(tEnd + 1) - X2(tStart)}" height="${h - t2 - b2}" fill="${C.sel}" stroke="${C.pu}" stroke-width=".6"/>`;
+    c += txt(X2(tEnd - 209) + 3, t2 + 10, 'history 180 s', { fs: 9.5, c: C.mut }) + txt(X2(tStart) + 2, t2 + 10, 'forecast', { fs: 9.5, c: C.mut });
+    ticks(y0, y1, 4).forEach(v => { c += `<line x1="${L2}" x2="${rw - R2}" y1="${Y2(v)}" y2="${Y2(v)}" stroke="${C.line}" stroke-width=".6"/>` + txt(L2 - 4, Y2(v) + 3, (+v).toPrecision(4).replace(/\.?0+$/, ''), { a: 'end', fs: 9.5, c: C.mut }); });
+    c += `<path d="${pts.map((p, k) => `${k ? 'L' : 'M'}${X2(p[0]).toFixed(1)},${Y2(p[1]).toFixed(1)}`).join('')}" fill="none" stroke="${C.ink}" stroke-width="1.2"/>`;
+    fcs.forEach((f, k) => { c += `<path d="${f.map((p, q2) => `${q2 ? 'L' : 'M'}${X2(p[0]).toFixed(1)},${Y2(p[1]).toFixed(1)}`).join('')}" fill="none" stroke="${MC[MODELS[k]]}" stroke-width="1.8" stroke-dasharray="4 2"/>`; });
+    [tEnd - 209, tStart, tEnd + 1].forEach(t => { c += txt(X2(t), h - b2 + 12, hms(t), { a: 'middle', fs: 9, c: C.mut }); });
+    c += txt(L2, 11, `${s} · ${unit(s) || 'no unit given'} · measured (every 6 s) and 30 s forecasts`, { fs: 10, c: C.mut });
+    const info = MODELS.map(m => { const r = ratio(op, m, i, s), th = o.m[m].thr[s]; return `<span style="color:${MC[m]}"><b>${m}</b></span> error ${num(r * th)} · threshold ${num(th)} ${unit(s)}`; }).join(' &nbsp; ');
+    c += `<foreignObject x="${L2}" y="${h - 16}" width="${rw - L2}" height="16"><div xmlns="http://www.w3.org/1999/xhtml" style="font-size:10.5px;white-space:nowrap">${info}</div></foreignObject>`;
+    document.getElementById('Fbody').innerHTML = `<div style="display:flex;gap:10px">${g}${c}</svg></div>`;
+  }
+  function stepSeg(d) {
+    const o = DET.ops[st.dop], n = o.seg_end.length;
+    const flagged = i => MODELS.some(m => o.m[m].flag[i]);
+    let i = st.dseg; do { i += d; } while (i >= 0 && i < n && !flagged(i));
+    if (i >= 0 && i < n) { st.dseg = i; render(); }
+  }
+  function tipSeg(i, m) {
+    const op = st.dop, o = DET.ops[op], c = classify(op, m)[i];
+    const ev = segEvent(op, i), ann = ev && A[akey(op, ev.id)] ? A[akey(op, ev.id)].annotated : [];
+    const star = s => ann.includes(s) ? ' ★' : '';
+    const overS = S11.filter(s => ratio(op, m, i, s) > 1).map(s => `${s}${star(s)} ${ratio(op, m, i, s).toFixed(1)}×`).join(', ');
+    return `<h4 style="color:${MC[m]}">${m} · segment ending ${hms(o.seg_end[i])}</h4>${WORD[c]}<br><span class="m">over threshold:</span> ${overS || '–'}${ann.length ? '<br><span class="m">★ annotated sensor of ' + ev.id + '</span>' : ''}<div class="m">click for the detail in F</div>`;
+  }
+  function tipE(op, m) {
+    const mm = DET.ops[op].m[m], ev = mm.ev.filter(e => e.segments > 0);
+    return `<h4 style="color:${MC[m]}">${op} · ${m}</h4><table><tr><td class="m">forecast MAE</td><td>${f3(mm.mae_s)} (RMSE ${f3(mm.rmse_s)})</td></tr>
+      <tr><td class="m">precision · recall · F1</td><td>${f3(mm.P)} · ${f3(mm.R)} · ${f3(mm.F1)}</td></tr><tr><td class="m">flagged in / outside events</td><td>${mm.TP} / ${mm.FP} · missed ${mm.FN}</td></tr>
+      <tr><td class="m">events</td><td>${ev.map(e => `${e.event}: ${e.detected ? e.delay_s + ' s' : 'missed'}`).join(' · ')}</td></tr></table>
+      <div class="m">flag every segment: F1 ${f3(DET.ops[op].flag_all_F1)} · last value repeated: MAE ${f3(DET.ops[op].persistence_mae)}</div>`;
+  }
+
   // ------------------------------------------------------------------ render all
   function render() {
+    renderHeader();
     layout();
+    if (st.view === 'det') return renderDet();
     renderA();
     if (st.focus === 'fullA') return;
     if (st.focus !== 'full') {
@@ -634,6 +921,17 @@
   }
   document.addEventListener('mousemove', ev => {
     const t = ev.target;
+    if (st.view === 'det') {
+      if (t.dataset && t.dataset.dseg) return showTip(tipSeg(+t.dataset.dseg, t.dataset.dm), ev);
+      if (t.dataset && t.dataset.eop) return showTip(tipE(t.dataset.eop, t.dataset.em), ev);
+      if (t.dataset && t.dataset.goto) return showTip(tipAnomaly(t.dataset.goto) + '<div class="m">click to see its sensor responses</div>', ev);
+      if (t.dataset && t.dataset.dtl && DTL) {
+        const svg = t.ownerSVGElement.getBoundingClientRect(), tt = DTL.x0 + ((ev.clientX - svg.left) / LAY.F - DTL.L) / (DTL.w - DTL.L - DTL.R) * (DTL.x1 - DTL.x0);
+        const run = D.whole[DTL.op][0], v = run.y[st.dsens][Math.round((tt - run.t0) / run.step)];
+        return showTip(`<b>${st.dsens}</b> · ${hms(tt)}<br>${v == null ? '–' : (+v).toPrecision(5) + ' ' + esc(unit(st.dsens))}`, ev);
+      }
+      tip.style.display = 'none'; return;
+    }
     if (t.dataset && t.dataset.nrow) {
       const [op, j] = t.dataset.nrow.split('|'), r = D.rec.find(x => x.op === op), n = r.normal[+j];
       return showTip(`<b>${op}</b> · normal run${r.normal.length > 1 ? ' ' + (+j + 1) : ''}: <b>${n.len.toFixed(1)} min</b><br><span class="m">anomalous run: ${r.anom_len.toFixed(1)} min</span>`, ev);
@@ -685,6 +983,19 @@
     closePin();
     const help = t.closest('[data-help]');
     if (help) { openPin(HELP[help.dataset.help] || '', ev); return; }
+    const vb = t.closest('[data-view]');
+    if (vb) { st.view = vb.dataset.view; if (st.view === 'det') { st.dop = A[st.key].op; st.dseg = null; st.dsens = null; } tip.style.display = 'none'; return render(); }
+    if (st.view === 'det') {
+      const go = t.closest('[data-goto]');
+      if (go) { st.view = 'anom'; st.focus = 'C'; select(go.dataset.goto); return; }
+      const dop = t.closest('[data-dop]'); if (dop) { setOp(dop.dataset.dop); return render(); }
+      const eop = t.closest('[data-eop]'); if (eop) { setOp(eop.dataset.eop); return render(); }
+      const ds = t.closest('[data-dseg]'); if (ds) { st.dseg = +ds.dataset.dseg; st.dsens = topSensor(st.dop, st.dseg); return render(); }
+      const dsn = t.closest('[data-dsens]'); if (dsn) { st.dsens = dsn.dataset.dsens; return render(); }
+      const dm = t.closest('[data-dmetric]'); if (dm) { st.dmetric = dm.dataset.dmetric; return render(); }
+      const dst = t.closest('[data-dstep]'); if (dst) { stepSeg(+dst.dataset.dstep); return; }
+      return;
+    }
     const kl = t.closest('[data-kl]');
     if (kl) {   // row-end labels in A: the anomalies that are not analysed
       const ks = kl.dataset.kl.split(',');
@@ -712,6 +1023,7 @@
   });
   document.addEventListener('keydown', ev => {
     if (ev.key === 'Escape' && pin.style.display === 'block') { closePin(); return; }
+    if (st.view === 'det') { if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft') { ev.preventDefault(); stepSeg(ev.key === 'ArrowRight' ? 1 : -1); } return; }
     if (ev.key === 'Escape' && st.focus !== 'B') { st.focus = st.focus === 'full' ? 'C' : 'B'; return render(); }
     if (st.focus === 'fullA') return;
     if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); return stepAnomaly(ev.key === 'ArrowDown' ? 1 : -1); }
@@ -721,6 +1033,7 @@
       ev.preventDefault(); st.s = order[j]; render();
     }
   });
+  document.addEventListener('change', ev => { if (ev.target.id === 'dsens') { st.dsens = ev.target.value; render(); } });
   window.addEventListener('resize', render);
   render();
   window.__SW_STATE = st; window.__SW_RENDER = render;   // used by the automated tests

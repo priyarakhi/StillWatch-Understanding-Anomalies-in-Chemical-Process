@@ -2,3 +2,6 @@ __pycache__/
 *.pyc
 .venv/
 .DS_Store
+forecasting/results/final/detection_view_full.json
+forecasting/results/final/detections_*.csv
+forecasting/results/old_*/
