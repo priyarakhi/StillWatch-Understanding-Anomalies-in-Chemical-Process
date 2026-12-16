@@ -604,21 +604,19 @@
     if (st.view !== 'det') { document.getElementById('kpis').innerHTML = KPI_A; return; }
     const av = DET.avg, nev = av.Ridge.events;
     document.getElementById('kpis').innerHTML = `
-      <div class="kpi"><div class="v">2</div><div class="l">forecasting models ${q('dmodels')}</div><div class="d">Ridge · LSTM</div></div>
-      <div class="kpi"><div class="v">${nev}</div><div class="l">transient events ${q('dtruth')}</div><div class="d">scored · 6 operating points</div></div>
-      <div class="kpi"><div class="v">${f3(av.Ridge.mae_s)} · ${f3(av.LSTM.mae_s)}</div><div class="l">forecast MAE ${q('dmae')}</div><div class="d">last value repeated: ${f3(av.persistence_mae)}</div></div>
-      <div class="kpi"><div class="v">${f3(av.Ridge.F1)} · ${f3(av.LSTM.F1)}</div><div class="l">detection F1 ${q('df1')}</div><div class="d">flag every segment: ${f3(av.flag_all_F1)}</div></div>
-      <div class="kpi"><div class="v">${av.Ridge.found} · ${av.LSTM.found}</div><div class="l">events found ${q('dev')}</div><div class="d">of ${nev} · Ridge · LSTM</div></div>`;
+      <div class="kpi"><div class="v">${f3(av.Ridge.mae_s)} · ${f3(av.LSTM.mae_s)}</div><div class="l">forecast MAE · Ridge · LSTM ${q('dmae')}</div><div class="d">last value repeated: ${f3(av.persistence_mae)}</div></div>
+      <div class="kpi"><div class="v">${f3(av.Ridge.F1)} · ${f3(av.LSTM.F1)}</div><div class="l">detection F1 · Ridge · LSTM ${q('df1')}</div><div class="d">flag every segment: ${f3(av.flag_all_F1)}</div></div>
+      <div class="kpi"><div class="v">${av.Ridge.found} · ${av.LSTM.found}</div><div class="l">events found · Ridge · LSTM ${q('dev')}</div><div class="d">of ${nev} transient events · 6 operating points</div></div>`;
   }
-  if (DET) Object.assign(HELP, {
-    dmodels: (() => { const r = DET.configs.Ridge, l = DET.configs.LSTM; return `<h4>The two forecasting models</h4>Both read the last 180 s of all 11 sensors and forecast the next 30 s. Both learn the change from the last reading; the last reading is also an input. Trained separately for each operating point on its normal run, with one setting per model for all six.
+  const HELP_MODELS = !DET ? '' : (() => { const r = DET.configs.Ridge, l = DET.configs.LSTM; return `<h4>The two forecasting models</h4>Both read the last 180 s of all 11 sensors and forecast the next 30 s. Both learn the change from the last reading; the last reading is also an input. Trained separately for each operating point on its normal run, with one setting per model for all six.
       <table><tr><td><b>Ridge</b></td><td>linear model with penalty alpha = ${r.alpha}; history every ${r.step} s</td></tr>
       <tr><td><b>LSTM</b></td><td>recurrent network, ${l.layers} layer of ${l.hidden} units; history every ${l.step} s; dropout ${l.dropout}; Adam, learning rate ${l.lr}, weight decay ${l.weight_decay}; absolute-error loss; ${l.epochs} epochs; forecast = average of 5 networks</td></tr></table>
-      <div class="m">Settings chosen by 4-fold blocked cross-validation on the training windows only. OP18: the 38-min straight-line stretch of the normal run is left out.</div>`; })(),
-    dtruth: `<h4>Ground truth</h4>A 30 s segment counts as anomalous if its last reading lies inside an annotated event of category <b>transient</b>. Recurrent and permanent anomalies and annotations without a category are shown hatched and are not scored; flags there count as false. Intervals that end before they begin are left out.`,
-    dmae: `<h4>Forecast error (MAE)</h4>Mean absolute difference between forecast and measurement on the normal test windows (every 5th window of the normal run, not used for training). Shown here scaled by each sensor's spread and averaged over the 11 sensors, so that operating points can be compared; per sensor in original units in F.<br>About half of it is sensor noise that no model can forecast.`,
+      <div class="m">Settings chosen by 4-fold blocked cross-validation on the training windows only. OP18: the 38-min straight-line stretch of the normal run is left out.</div>`; })();
+  const HELP_TRUTH = `<h4>Ground truth</h4>A 30 s segment counts as anomalous if its last reading lies inside an annotated event of category <b>transient</b>. Recurrent and permanent anomalies and annotations without a category are shown hatched and are not scored; flags there count as false. Intervals that end before they begin are left out.`;
+  if (DET) Object.assign(HELP, {
+    dmae: HELP_MODELS + `<h4 style="margin-top:8px">Forecast error (MAE)</h4>Mean absolute difference between forecast and measurement on the normal test windows (every 5th window of the normal run, not used for training). Shown here scaled by each sensor's spread and averaged over the 11 sensors, so that operating points can be compared; per sensor in original units in F.<br>A rough estimate suggests that about half of it is fast sensor noise that no model can forecast.`,
     df1: `<h4>Detection (precision, recall, F1)</h4>A segment is flagged when the forecast error of any sensor exceeds its threshold: the 99.9th percentile of that model's errors on the normal test windows.<br><b>Precision</b>: flagged segments that lie inside an event. <b>Recall</b>: event segments that are flagged. <b>F1</b>: their harmonic mean.<br>Reference: flagging every segment gives recall 1 and precision = share of event segments.`,
-    dev: `<h4>Events found</h4>An event counts as found if at least one segment ending inside it is flagged. Delay = time from the event start to the end of the first flagged segment (resolution 30 s).`,
+    dev: HELP_TRUTH + `<h4 style="margin-top:8px">Events found</h4>An event counts as found if at least one segment ending inside it is flagged. Delay = time from the event start to the end of the first flagged segment (resolution 30 s).`,
     dlanes: `<h4>Reading D</h4><table>
       <tr><td>curve</td><td>the selected sensor in the anomalous run (every 6 s); band = normal run, 1st–99th percentile</td></tr>
       <tr><td><span style="color:#C8414B">■</span></td><td>transient event (scored); hatched grey = other annotation (not scored)</td></tr>
@@ -760,9 +758,8 @@
 
   // ------------------------------------------------------------------ E: scores by operating point
   function renderE(w, h) {
-    const metric = st.dmetric;
-    document.getElementById('Etitle').innerHTML = `<span class="letter">E</span><span class="pname">Scores by operating point</span>
-      <span class="seg">${[['F1', 'F1'], ['MAE', 'forecast MAE'], ['EV', 'events found']].map(([k, l]) => `<button data-dmetric="${k}" class="${metric === k ? 'on' : ''}">${l}</button>`).join('')}</span>`;
+    const metric = 'F1';   // F1 only; forecast MAE and events found are in the header
+    document.getElementById('Etitle').innerHTML = `<span class="letter">E</span><span class="pname">Detection F1 by operating point</span>`;
     const rows = OPS.concat(['avg']), L = 52, R = 50, top = 22, bot = 18;
     const rh = (h - top - bot) / rows.length, bw = Math.min(9, rh / 3.2);
     let xmax = metric === 'F1' ? 1 : metric === 'MAE' ? 0.8 : 1;
